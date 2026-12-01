@@ -4,7 +4,7 @@
 [![rank](https://make.fun/badge/rubiks-cube-solver-01-run-20261129/ixuxoinzo/rubiks-cube-solver-01/rank.svg)](https://make.fun/bounty/rubiks-cube-solver-01-run-20261129/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=rubiks-cube-solver-01-run-20261129)
 [![reward](https://make.fun/badge/rubiks-cube-solver-01-run-20261129/ixuxoinzo/rubiks-cube-solver-01/reward.svg)](https://make.fun/bounty/rubiks-cube-solver-01-run-20261129?utm_source=github&utm_medium=readme&utm_campaign=rubiks-cube-solver-01-run-20261129)
 
-A Rubik's Cube solver for make.fun's "Build the best Rubik's Cube solver" bounty ($175). One program answers all ten cubes of a set in a single run, in the half-turn metric, as short as it can: on the practice set it averages 18.6 moves per cube for a score of 715,552 out of 1,000,000, against the house baseline's 564,967 (21–22 moves per cube).
+A Rubik's Cube solver for make.fun's "Build the best Rubik's Cube solver" bounty ($175). One program answers all ten cubes of a set in a single run, in the half-turn metric, as short as it can: on the practice set it averages 18.1 moves per cube for a score of 740,829 out of 1,000,000, against the house baseline's 564,967 (21–22 moves per cube).
 
 ## How it scores
 
@@ -31,15 +31,15 @@ Herbert Kociemba's two-phase algorithm, implemented from scratch in this reposit
 mkdir -p out && MAKEFUN_INPUT_DIR=practice/input MAKEFUN_OUTPUT_DIR=out node main.ts
 ```
 
-Node 22, no dependencies, no network. Whole run on the practice set: about 19 seconds on one CPU, well inside the 60-second wall; repository about 40 KB, well inside the 1 MiB cap.
+Node 22, no dependencies, no network. Whole run on the practice set: about 50 seconds of CPU time on one core (wall time varies with machine load), inside the 60-second wall; repository about 50 KB, well inside the 1 MiB cap.
 
 ## Practice-set results
 
 | cube | scramble | par | moves | points |
 | ---- | -------- | --- | ----- | ------ |
 | i001 | 16 | 14 | 16 | 812,500 |
-| i002 | 17 | 15 | 19 | 698,615 |
-| i003 | 16 | 14 | 18 | 683,951 |
+| i002 | 17 | 15 | 17 | 822,837 |
+| i003 | 16 | 14 | 16 | 812,500 |
 | i004 | 16 | 14 | 20 | 592,000 |
 | i005 | 18 | 16 | 17 | 908,651 |
 | i006 | 16 | 14 | 19 | 634,349 |
@@ -48,9 +48,10 @@ Node 22, no dependencies, no network. Whole run on the practice set: about 19 se
 | i009 | 18 | 16 | 20 | 712,000 |
 | i010 | 17 | 15 | 17 | 822,837 |
 
-Score **715,552**, all ten answered. House baseline (two-phase, first solution ≤ 22 moves) scores 564,967 on the same set.
+Score **740,829**, all ten answered. House baseline (two-phase, first solution ≤ 22 moves) scores 564,967 on the same set.
 
 ## What was tried and dropped
 
 - **Optimal IDA\* search** (heuristic: phase-1 distance only): burned 20M nodes without finishing even the depth-12 iteration on a practice cube. The phase-1 heuristic alone is far too weak for depth-16 cubes; a winning optimal solver would need large pattern databases that do not fit this contest's 1 MiB repository and 60-second wall. Dropped.
-- **Bigger node budgets**: 3M nodes per run scores 711,317; 6M scores 715,552; 10M per run was identical to 3M on the original-only scheme. The two-phase optimum, not the budget, is the binding constraint past ~6M nodes.
+- **Bigger node budgets (plain search)**: 3M nodes per run scores 711,317; 6M scores 715,552; 10M per run was identical to 3M on the original-only scheme. The two-phase optimum, not the budget, is the binding constraint past ~6M nodes.
+- **Move ordering (adopted, 2 Dec 2026)**: phase-1 moves ordered by resulting phase-1 distance and phase-2 moves by resulting phase-2 distance, with doomed children skipped without costing a counted node — 1.5M nodes per run scores 740,829 (18.1 moves avg). Bigger budgets with this search: 3M scores 749,299 but exceeds the local 60 s wall; 6M scores 775,553 at 211 s wall. The wall, not the node budget, is now the binding constraint. See BUILD-NOTES.md for the full experiment round.

@@ -33,7 +33,7 @@ const O = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 // Search nodes per run. Ten cubes, six runs each: 60 runs share this
 // budget each. Tuned on the practice set so the whole run stays well
 // inside the 60-second wall on one CPU (see BUILD-NOTES.md).
-const NODES_PER_RUN = 6000000;
+const NODES_PER_RUN = 1000000;
 // Fallback budget for the first-solution search, which normally answers in
 // far fewer nodes than this.
 const NODES_FALLBACK = 5000000;

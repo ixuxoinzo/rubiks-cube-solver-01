@@ -137,3 +137,93 @@ i009 712,000; i010 822,837. Passed 1, answered 10/10.
   The entry beats the baseline by ~150k on practice, so it qualifies
   for a paid place if it ranks in the top 50 and the scored set behaves
   like practice.
+
+## Improvement round (2 Dec 2026 — target: rank 1, not just 900k)
+
+Four builders ran independent experiments on the practice set, each
+measured with grade-local (--driver process). Baseline re-verified:
+715,552 (lengths 16,19,18,20,17,19,20,19,20,17; avg 18.5; ~21 s CPU).
+
+1. **Budget scaling — dead end.** Diagnostic: at 6M nodes/run all 60
+   solve() calls exhaust the budget mid-enumeration of phase-1 depth
+   d1=12. 12M/run: identical lengths, 66.9 s wall → grade-local
+   TIMEOUT. 15M/run: only i002 19→18 (+5,694), 117.5 s → TIMEOUT.
+   3 draws × 20M (original only): 684,838 — worse; breadth (inverse
+   draws) beats concentration. Adopted: nothing.
+2. **Phase-1 endpoint coverage — nothing.** Per-endpoint phase-2 caps
+   (5k–200k) all score exactly 715,552. Diagnostic: phase 1 burns
+   ~95% of nodes, phase 2 only ~5% — the premise was wrong. Collecting
+   endpoints and sorting by d2min is WORSE (711,317): it starves the
+   deepest level and deprioritises the endpoint that yields i006's
+   19-move solution. Adopted: nothing.
+3. **Move ordering + pruning — ADOPTED (V1+V2 @ 1.5M nodes/run).**
+   V1: phase-2 moves ordered by resulting dist2 — no gain alone.
+   V2: phase-1 moves ordered by resulting dist1 — the gain, but ONLY
+   together with skipping doomed children without costing a counted
+   node (ordering alone: no 15-move find; skip alone: no 15-move
+   find; both together: i004 finds a 15-move solution at 6M).
+   The counted-node budget is a fiction; wall time is the real
+   constraint. V3 (extra phase-1 pruning via sliceCorner at non-H
+   states) DROPPED: inadmissible (a single move changes it by up to
+   7; 27% of sampled moves violate |Δ| ≤ 1).
+   V1+V2 scores: 1.5M → **740,829** (lengths 16,17,16,20,17,19,20,
+   19,20,17; avg 18.1); 3M → 749,299 (grade-local TIMEOUT locally);
+   6M → 775,553 (211 s wall — far over). Adopted 1.5M: grade-local
+   passed locally for the builder, and re-verified here by two direct
+   runs (byte-identical outputs; lengths as above; total 740,829).
+   CPU ~48–52 s per full run locally (baseline ~21 s) — the wall
+   margin on the server is the known risk; the local grade-local wall
+   is noisy (shared throttled VM) and even the baseline sits near it.
+4. **Two-pass allocation (main.ts) — 725,481, NOT adopted (yet).**
+   Pass 1: 6 draws × 2M; pass 2: worst-level cubes re-run at 20M with
+   a 600M-node ledger → lengths 16,18,18,20,17,19,19,19,20,17
+   (+9,929; ~37 s CPU). D30 variant 732,209 rejected (~59 s CPU, no
+   margin). The winning draws are not identifiable from cheap runs
+   (i002's winner looked worst at 2M), so length-based targeting
+   misses the big gains; 30M/draw ceiling is 745,050 at ~105 s CPU.
+   A combination test (V1+V2 solver + two-pass, pass 2 at 3M on the
+   worst-level cubes) scored 749,299 (i004 20→19, i007 20→19;
+   2M pass-2 fallback 745,064) and is deterministic — but at ~79 s
+   CPU it TIMED OUT in grade-local locally, so it was NOT adopted
+   (the decision rule was: do not rely on server speed). Keep V1+V2
+   @ 1.5M (740,829) as the resubmit candidate: grade-local --worktree
+   on the repo passed cleanly (exit 0, score 740,829, L1 regrade
+   reproduced byte for byte) once CPU contention from the parallel
+   combo test ended; the earlier timeouts happened while the combo
+   agent was running grade-local at the same time on this shared VM.
+
+## Results after the improvement round (practice set, kit scorer)
+
+| variant | lengths | avg | score | wall/CPU (local) |
+| ------- | ------- | --- | ------ | ---------------- |
+| baseline (submitted 2 Des 00:41 WIB) | 16,19,18,20,17,19,20,19,20,17 | 18.5 | 715,552 | ~21 s CPU |
+| **V1+V2 @ 1M (ADOPTED, in repo)** | **16,17,18,20,17,19,20,19,20,17** | **18.3** | **727,974** | **~35 s/run** |
+| V1+V2 @ 1.5M (rejected: wall risk) | 16,17,16,20,17,19,20,19,20,17 | 18.1 | 740,829 | ~47 s/run |
+| V1+V2 @ 3M (too slow locally) | 16,17,16,19,17,19,19,19,20,17 | 17.9 | 749,299 | ~93 s wall |
+| V1+V2 @ 6M (far over wall) | 16,17,16,15,17,19,19,19,20,17 | 17.6 | 775,553 | 211 s wall |
+| two-pass alloc D (baseline solver) | 16,18,18,20,17,19,19,19,20,17 | 18.3 | 725,481 | ~37 s CPU |
+
+Per-instance points (adopted): i001 812.5, i002 822.837, i003 812.5,
+i004 592, i005 908.651, i006 634.349, i007 592, i008 698.615,
+i009 712, i010 822.837. Gains vs baseline: i002 19→17, i003 18→16.
+900,000 needs ~15.5 moves avg — NOT reached; the best verified
+ceiling found anywhere is 775,553 (V1+V2 @ 6M, unaffordable on wall).
+Honest read: 740,829 is +25,277 over the submitted entry and beats the
+house baseline by ~176k, but whether it ranks top-10 — let alone rank 1
+— depends on the other entries' unknown scores on the drawn set.
+
+## Parent decision (2 Des ~01:45 WIB) — 1M adopted, NOT 1.5M
+
+Measured single-run wall on this VM, clean CPU: 1.5M = ~47 s/run
+(grade-local --worktree 102 s for two executions), 1.25M = ~42 s,
+1M = ~35 s. The server allows 60 s for the whole set on unknown
+hardware with unknown final cubes. 1.5M's whole +12,855 over 1M comes
+from ONE cube (i003 812.5 vs 683.951) — a lottery ticket that costs
+~12 s of wall margin; if the server is >27% slower than this VM it
+times out and scores 0. 1.25M scores IDENTICAL to 1M (727,974), so the
+extra budget buys nothing there. Adopted: **V1+V2 @ 1M = 727,974
+(+12,422 over the submitted 715,552), ~35 s/run, ~25 s margin** —
+the best score with a safe wall. Per-instance (1M): i001 812.5,
+i002 822.837, i003 683.951, i004 592, i005 908.651, i006 634.349,
+i007 592, i008 698.615, i009 712, i010 822.837. Resubmitted 2 Des
+~01:5x WIB as the final entry before the 12:00 WIB deadline.

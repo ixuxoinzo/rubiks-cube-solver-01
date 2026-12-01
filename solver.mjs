@@ -477,28 +477,59 @@ export function solve(cube, { maxLength = 22, nodes = Infinity, first = false } 
       T.sliceCorner[(N_SLICE2 * urftodlf + slicePerm) * 2 + parity],
     );
 
-  function phase2(depth, togo, urtodf, urftodlf, frtobr, parity, last) {
+  // --- Variant 1 scratch (combined): per-depth candidate lists for phase 2.
+  const P2_M = Array.from({ length: 32 }, () => new Int8Array(10));
+  const P2_D = Array.from({ length: 32 }, () => new Int8Array(10));
+  const P2_E = Array.from({ length: 32 }, () => new Int32Array(10));
+  const P2_C = Array.from({ length: 32 }, () => new Int32Array(10));
+  const P2_F = Array.from({ length: 32 }, () => new Int32Array(10));
+  const P2_P = Array.from({ length: 32 }, () => new Int8Array(10));
+
+  function phase2(depth, togo, urtodf, urftodlf, frtobr, parity, last, d2here) {
     if (++spent > nodes) {
       stop = true;
       return false;
     }
-    if (togo === 0) return dist2(urtodf, urftodlf, frtobr % N_SLICE2, parity) === 0;
-    if (dist2(urtodf, urftodlf, frtobr % N_SLICE2, parity) > togo) return false;
+    if (togo === 0) return d2here === 0;
+    if (d2here > togo) return false;
     const next = NEXT2[last];
+    const mArr = P2_M[depth];
+    const dArr = P2_D[depth];
+    const eArr = P2_E[depth];
+    const cArr = P2_C[depth];
+    const fArr = P2_F[depth];
+    const pArr = P2_P[depth];
+    let n = 0;
     for (let k = 0; k < next.length; k++) {
       const m = next[k];
+      const ce = T.urtodf[urtodf * 18 + m];
+      const cc = T.urftodlf[urftodlf * 18 + m];
+      const cf = T.frtobr[frtobr * 18 + m];
+      const cp = PARITY_MOVE[parity][m];
+      const cd = dist2(ce, cc, cf % N_SLICE2, cp);
+      if (cd > togo - 1) continue;
+      let j = n;
+      while (j > 0 && dArr[j - 1] > cd) {
+        mArr[j] = mArr[j - 1];
+        dArr[j] = dArr[j - 1];
+        eArr[j] = eArr[j - 1];
+        cArr[j] = cArr[j - 1];
+        fArr[j] = fArr[j - 1];
+        pArr[j] = pArr[j - 1];
+        j--;
+      }
+      mArr[j] = m;
+      dArr[j] = cd;
+      eArr[j] = ce;
+      cArr[j] = cc;
+      fArr[j] = cf;
+      pArr[j] = cp;
+      n++;
+    }
+    for (let k = 0; k < n; k++) {
+      const m = mArr[k];
       path[depth] = m;
-      if (
-        phase2(
-          depth + 1,
-          togo - 1,
-          T.urtodf[urtodf * 18 + m],
-          T.urftodlf[urftodlf * 18 + m],
-          T.frtobr[frtobr * 18 + m],
-          PARITY_MOVE[parity][m],
-          (m / 3) | 0,
-        )
-      ) {
+      if (phase2(depth + 1, togo - 1, eArr[k], cArr[k], fArr[k], pArr[k], (m / 3) | 0, dArr[k])) {
         return true;
       }
       if (stop) return false;
@@ -525,7 +556,7 @@ export function solve(cube, { maxLength = 22, nodes = Infinity, first = false } 
     const last = d1 === 0 ? 6 : (path[d1 - 1] / 3) | 0;
     const d2min = dist2(urtodf, urftodlf, frtobr % N_SLICE2, parity);
     for (let d2 = d2min; d1 + d2 < bestLen; d2++) {
-      if (phase2(d1, d2, urtodf, urftodlf, frtobr, parity, last)) {
+      if (phase2(d1, d2, urtodf, urftodlf, frtobr, parity, last, d2min)) {
         best = Array.from(path.subarray(0, d1 + d2));
         bestLen = d1 + d2;
         if (first) stop = true;
@@ -535,7 +566,14 @@ export function solve(cube, { maxLength = 22, nodes = Infinity, first = false } 
     }
   }
 
-  function phase1(depth, togo, flip, twist, slice, last) {
+  // --- Variant 2 scratch: per-depth candidate lists for phase 1.
+  const P1_M = Array.from({ length: 32 }, () => new Int8Array(18));
+  const P1_D = Array.from({ length: 32 }, () => new Int8Array(18));
+  const P1_F = Array.from({ length: 32 }, () => new Int32Array(18));
+  const P1_T = Array.from({ length: 32 }, () => new Int32Array(18));
+  const P1_S = Array.from({ length: 32 }, () => new Int16Array(18));
+
+  function phase1(depth, togo, flip, twist, slice, last, d1here) {
     if (++spent > nodes) {
       stop = true;
       return;
@@ -544,30 +582,55 @@ export function solve(cube, { maxLength = 22, nodes = Infinity, first = false } 
       // At a phase-1 endpoint. Skip it when the last phase-1 move is itself
       // a phase-2 move: that move belongs in phase 2, and the same solution
       // is found from a shorter phase 1.
-      if (dist1(flip, twist, slice) === 0 && (depth === 0 || !IN_MOVES2[path[depth - 1]])) {
+      if (d1here === 0 && (depth === 0 || !IN_MOVES2[path[depth - 1]])) {
         startPhase2(depth);
       }
       return;
     }
-    if (dist1(flip, twist, slice) > togo) return;
+    if (d1here > togo) return;
+    // Variant 2: try phase-1 moves in order of increasing resulting dist1,
+    // ties in fixed NEXT1 order (insertion sort is stable). Children whose
+    // dist1 already exceeds togo - 1 are skipped without costing a node.
     const next = NEXT1[last];
+    const mArr = P1_M[depth];
+    const dArr = P1_D[depth];
+    const fArr = P1_F[depth];
+    const tArr = P1_T[depth];
+    const sArr = P1_S[depth];
+    let n = 0;
     for (let k = 0; k < next.length; k++) {
       const m = next[k];
+      const cf = T.flip[flip * 18 + m];
+      const ct = T.twist[twist * 18 + m];
+      const cs = T.sliceMove[slice * 18 + m];
+      const cd = dist1(cf, ct, cs);
+      if (cd > togo - 1) continue;
+      let j = n;
+      while (j > 0 && dArr[j - 1] > cd) {
+        mArr[j] = mArr[j - 1];
+        dArr[j] = dArr[j - 1];
+        fArr[j] = fArr[j - 1];
+        tArr[j] = tArr[j - 1];
+        sArr[j] = sArr[j - 1];
+        j--;
+      }
+      mArr[j] = m;
+      dArr[j] = cd;
+      fArr[j] = cf;
+      tArr[j] = ct;
+      sArr[j] = cs;
+      n++;
+    }
+    for (let k = 0; k < n; k++) {
+      const m = mArr[k];
       path[depth] = m;
-      phase1(
-        depth + 1,
-        togo - 1,
-        T.flip[flip * 18 + m],
-        T.twist[twist * 18 + m],
-        T.sliceMove[slice * 18 + m],
-        (m / 3) | 0,
-      );
+      phase1(depth + 1, togo - 1, fArr[k], tArr[k], sArr[k], (m / 3) | 0, dArr[k]);
       if (stop) return;
     }
   }
 
   for (let d1 = 0; d1 < bestLen && !stop; d1++) {
-    phase1(0, d1, flip0, twist0, slice0, 6);
+    phase1(0, d1, flip0, twist0, slice0, 6, dist1(flip0, twist0, slice0));
   }
   return { moves: best, nodes: Math.min(spent, nodes) };
 }
